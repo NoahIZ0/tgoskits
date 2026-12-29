@@ -117,6 +117,20 @@ impl Adapter {
     /// Spawn the harness for `prompt` with the workdir as cwd and `HOME` set to
     /// the isolated home. Stdout/stderr are drained and captured by threads.
     pub fn launch(&self, prompt: &str) -> Result<AgentProcess, String> {
+        if self
+            .manifest
+            .launch
+            .cmd
+            .iter()
+            .any(|argument| argument.contains("{cli_dir}"))
+            && std::env::var_os("HARNESS_CLI_DIR").is_none()
+        {
+            return Err(format!(
+                "adapter `{}` uses {{cli_dir}}, but HARNESS_CLI_DIR is not set",
+                self.manifest.id
+            ));
+        }
+
         let argv: Vec<String> = self
             .manifest
             .launch
@@ -202,6 +216,10 @@ impl Adapter {
             .replace("{suite_bin_dir}", &self.suite_bin_dir.to_string_lossy())
             .replace("{workdir}", &self.workdir.to_string_lossy())
             .replace("{home}", &self.home.to_string_lossy())
+            .replace(
+                "{cli_dir}",
+                &std::env::var("HARNESS_CLI_DIR").unwrap_or_default(),
+            )
     }
 }
 

@@ -52,6 +52,29 @@ fn json_input(pairs: &[(&str, &str)]) -> String {
     .to_compact_string()
 }
 
+/// Build a tool input, applying an adapter's optional `input_template`.
+///
+/// Templates are JSON objects whose string values contain `{field}` placeholders.
+/// The placeholders are replaced with the JSON-escaped value of the matching
+/// abstract field; this lets a harness use its own parameter names and required
+/// fields without changing the dimensions.
+fn tool_input(manifest: &AgentManifest, key: &str, pairs: &[(&str, &str)]) -> String {
+    if let Some(template) = manifest
+        .tools
+        .get(key)
+        .and_then(|spec| spec.as_ref())
+        .map(|spec| spec.input_template.as_str())
+        .filter(|template| !template.is_empty())
+    {
+        let mut rendered = template.to_string();
+        for (field, value) in pairs {
+            rendered = rendered.replace(&format!("{{{field}}}"), &Json::quote(value));
+        }
+        return rendered;
+    }
+    json_input(pairs)
+}
+
 /// Check that the harness reported exactly the expected tool result, cleanly.
 ///
 /// Every scenario emits one tool call per round, so the next request must

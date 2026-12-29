@@ -13,7 +13,7 @@ use crate::{
         dimension::{DimCtx, DimResult, Dimension},
     },
     dimensions::{
-        append_session_output, check_terminal_marker, check_tool_result, failure_reply, json_input,
+        append_session_output, check_terminal_marker, check_tool_result, failure_reply, tool_input,
         tool_name,
     },
     protocol::{MockReply, ModelRequest, ToolCall},
@@ -48,6 +48,7 @@ impl Dimension for D1Fs {
         let write = tool_name(manifest, "write");
         let read = tool_name(manifest, "read");
         let edit = tool_name(manifest, "edit");
+        let manifest = manifest.clone();
 
         let mut step = 0usize;
         let mut failure: Option<String> = None;
@@ -85,7 +86,11 @@ impl Dimension for D1Fs {
                     MockReply::Tools(vec![ToolCall {
                         id: "d1-1".into(),
                         name: write.clone(),
-                        input_json: json_input(&[("path", "d1.txt"), ("content", CONTENT)]),
+                        input_json: tool_input(
+                            &manifest,
+                            "write",
+                            &[("path", "d1.txt"), ("content", CONTENT)],
+                        ),
                     }])
                 }
                 1 => {
@@ -93,7 +98,7 @@ impl Dimension for D1Fs {
                     MockReply::Tools(vec![ToolCall {
                         id: "d1-2".into(),
                         name: read.clone(),
-                        input_json: json_input(&[("path", "d1.txt")]),
+                        input_json: tool_input(&manifest, "read", &[("path", "d1.txt")]),
                     }])
                 }
                 2 => {
@@ -101,11 +106,11 @@ impl Dimension for D1Fs {
                     MockReply::Tools(vec![ToolCall {
                         id: "d1-3".into(),
                         name: edit.clone(),
-                        input_json: json_input(&[
-                            ("path", "d1.txt"),
-                            ("old", CONTENT),
-                            ("new", EDITED),
-                        ]),
+                        input_json: tool_input(
+                            &manifest,
+                            "edit",
+                            &[("path", "d1.txt"), ("old", CONTENT), ("new", EDITED)],
+                        ),
                     }])
                 }
                 3 => {
@@ -113,7 +118,7 @@ impl Dimension for D1Fs {
                     MockReply::Tools(vec![ToolCall {
                         id: "d1-4".into(),
                         name: read.clone(),
-                        input_json: json_input(&[("path", "d1.txt")]),
+                        input_json: tool_input(&manifest, "read", &[("path", "d1.txt")]),
                     }])
                 }
                 4 => {

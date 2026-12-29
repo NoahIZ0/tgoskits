@@ -13,7 +13,7 @@ use crate::{
         dimension::{DimCtx, DimResult, Dimension},
     },
     dimensions::{
-        append_session_output, check_terminal_marker, check_tool_result, failure_reply, json_input,
+        append_session_output, check_terminal_marker, check_tool_result, failure_reply, tool_input,
         tool_name,
     },
     protocol::{MockReply, ModelRequest, ToolCall},
@@ -50,6 +50,7 @@ impl Dimension for D2Shell {
     ) -> Box<dyn FnMut(&ModelRequest) -> MockReply + Send> {
         let write = tool_name(manifest, "write");
         let shell = tool_name(manifest, "shell");
+        let manifest = manifest.clone();
 
         let mut step = 0usize;
         let mut failure: Option<String> = None;
@@ -87,7 +88,11 @@ impl Dimension for D2Shell {
                     MockReply::Tools(vec![ToolCall {
                         id: "d2-1".into(),
                         name: write.clone(),
-                        input_json: json_input(&[("path", "hello.c"), ("content", HELLO_C)]),
+                        input_json: tool_input(
+                            &manifest,
+                            "write",
+                            &[("path", "hello.c"), ("content", HELLO_C)],
+                        ),
                     }])
                 }
                 1 => {
@@ -95,10 +100,14 @@ impl Dimension for D2Shell {
                     MockReply::Tools(vec![ToolCall {
                         id: "d2-2".into(),
                         name: shell.clone(),
-                        input_json: json_input(&[(
-                            "command",
-                            "gcc -Wall -Wextra -Werror -o hello hello.c && ./hello",
-                        )]),
+                        input_json: tool_input(
+                            &manifest,
+                            "shell",
+                            &[(
+                                "command",
+                                "gcc -Wall -Wextra -Werror -o hello hello.c && ./hello",
+                            )],
+                        ),
                     }])
                 }
                 2 => {

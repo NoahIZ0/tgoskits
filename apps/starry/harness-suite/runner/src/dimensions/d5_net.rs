@@ -14,7 +14,7 @@ use crate::{
     adapter::manifest::AgentManifest,
     core::dimension::{DimCtx, DimResult, Dimension},
     dimensions::{
-        append_session_output, check_terminal_marker, check_tool_result, failure_reply, json_input,
+        append_session_output, check_terminal_marker, check_tool_result, failure_reply, tool_input,
         tool_name,
     },
     mock::loopback_http::LoopbackHttp,
@@ -67,6 +67,7 @@ impl Dimension for D5Net {
         manifest: &AgentManifest,
     ) -> Box<dyn FnMut(&ModelRequest) -> MockReply + Send> {
         let shell = tool_name(manifest, "shell");
+        let manifest = manifest.clone();
         let server = match LoopbackHttp::start() {
             Ok(server) => server,
             Err(err) => {
@@ -122,7 +123,7 @@ impl Dimension for D5Net {
                     MockReply::Tools(vec![ToolCall {
                         id: "d5-1".into(),
                         name: shell.clone(),
-                        input_json: json_input(&[("command", &health_command)]),
+                        input_json: tool_input(&manifest, "shell", &[("command", &health_command)]),
                     }])
                 }
                 1 => {
@@ -134,7 +135,7 @@ impl Dimension for D5Net {
                     MockReply::Tools(vec![ToolCall {
                         id: "d5-2".into(),
                         name: shell.clone(),
-                        input_json: json_input(&[("command", &echo_command)]),
+                        input_json: tool_input(&manifest, "shell", &[("command", &echo_command)]),
                     }])
                 }
                 2 => {

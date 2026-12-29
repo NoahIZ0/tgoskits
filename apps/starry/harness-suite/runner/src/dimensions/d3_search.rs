@@ -16,7 +16,7 @@ use crate::{
         dimension::{DimCtx, DimResult, Dimension},
     },
     dimensions::{
-        append_session_output, check_terminal_marker, check_tool_result, failure_reply, json_input,
+        append_session_output, check_terminal_marker, check_tool_result, failure_reply, tool_input,
         tool_name,
     },
     protocol::{MockReply, ModelRequest, ToolCall},
@@ -57,6 +57,7 @@ impl Dimension for D3Search {
         manifest: &AgentManifest,
     ) -> Box<dyn FnMut(&ModelRequest) -> MockReply + Send> {
         let shell = tool_name(manifest, "shell");
+        let manifest = manifest.clone();
 
         let mut step = 0usize;
         let mut failure: Option<String> = None;
@@ -94,7 +95,7 @@ impl Dimension for D3Search {
                     MockReply::Tools(vec![ToolCall {
                         id: "d3-1".into(),
                         name: shell.clone(),
-                        input_json: json_input(&[("command", GREP_COMMAND)]),
+                        input_json: tool_input(&manifest, "shell", &[("command", GREP_COMMAND)]),
                     }])
                 }
                 1 => {

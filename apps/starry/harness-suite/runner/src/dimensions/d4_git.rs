@@ -15,7 +15,7 @@ use crate::{
         dimension::{DimCtx, DimResult, Dimension},
     },
     dimensions::{
-        append_session_output, check_terminal_marker, check_tool_result, failure_reply, json_input,
+        append_session_output, check_terminal_marker, check_tool_result, failure_reply, tool_input,
         tool_name,
     },
     protocol::{MockReply, ModelRequest, ToolCall},
@@ -64,6 +64,7 @@ impl Dimension for D4Git {
     ) -> Box<dyn FnMut(&ModelRequest) -> MockReply + Send> {
         let write = tool_name(manifest, "write");
         let shell = tool_name(manifest, "shell");
+        let manifest = manifest.clone();
 
         let mut step = 0usize;
         let mut failure: Option<String> = None;
@@ -101,7 +102,11 @@ impl Dimension for D4Git {
                     MockReply::Tools(vec![ToolCall {
                         id: "d4-1".into(),
                         name: write.clone(),
-                        input_json: json_input(&[("path", "notes.txt"), ("content", NOTES_ONE)]),
+                        input_json: tool_input(
+                            &manifest,
+                            "write",
+                            &[("path", "notes.txt"), ("content", NOTES_ONE)],
+                        ),
                     }])
                 }
                 1 => {
@@ -109,7 +114,11 @@ impl Dimension for D4Git {
                     MockReply::Tools(vec![ToolCall {
                         id: "d4-2".into(),
                         name: shell.clone(),
-                        input_json: json_input(&[("command", INIT_AND_FIRST_COMMIT)]),
+                        input_json: tool_input(
+                            &manifest,
+                            "shell",
+                            &[("command", INIT_AND_FIRST_COMMIT)],
+                        ),
                     }])
                 }
                 2 => {
@@ -117,7 +126,7 @@ impl Dimension for D4Git {
                     MockReply::Tools(vec![ToolCall {
                         id: "d4-3".into(),
                         name: shell.clone(),
-                        input_json: json_input(&[("command", SECOND_COMMIT)]),
+                        input_json: tool_input(&manifest, "shell", &[("command", SECOND_COMMIT)]),
                     }])
                 }
                 3 => {
@@ -125,7 +134,11 @@ impl Dimension for D4Git {
                     MockReply::Tools(vec![ToolCall {
                         id: "d4-4".into(),
                         name: shell.clone(),
-                        input_json: json_input(&[("command", HISTORY_AND_STATUS)]),
+                        input_json: tool_input(
+                            &manifest,
+                            "shell",
+                            &[("command", HISTORY_AND_STATUS)],
+                        ),
                     }])
                 }
                 4 => {
