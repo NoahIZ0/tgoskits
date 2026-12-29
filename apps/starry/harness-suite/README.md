@@ -29,7 +29,10 @@ account is used. The adapter:
 - disables the session-title model request through the adapter-owned patch in
   `no-session-title.yml`, so dimensions see only the task request;
 - maps the suite's abstract tools to DSH's `write`, `read`, `edit` and `bash`
-  tools, including DSH's required `file_path` and `description` arguments.
+  tools, including DSH's required `file_path` and `description` arguments;
+- sets `DSH_PERMISSION_MODE=danger-full-access` because StarryOS does not
+  support DSH's sandbox, and the suite runs in an isolated work directory with a
+  loopback-only model endpoint.
 
 The DSH package requires Node.js 24.22.3 or newer; the app's guest runtime
 provisioning pins Node.js 24 and DSH `0.3.0-rc.4`.
