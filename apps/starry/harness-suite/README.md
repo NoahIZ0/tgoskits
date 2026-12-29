@@ -36,3 +36,8 @@ account is used. The adapter:
 
 The DSH package requires Node.js 24.22.3 or newer; the app's guest runtime
 provisioning pins Node.js 24 and DSH `0.3.0-rc.4`.
+
+For the StarryOS guest matrix, the guest rootfs must also provide `gcc`, `git`,
+`curl` and `grep` for D2_SHELL, D4_GIT, D5_NET and D3_SEARCH respectively. The
+minimal `deepseek-harness` app rootfs stages DSH and Node only, so it is not
+sufficient for the full five-dimension matrix without a fuller guest rootfs.
