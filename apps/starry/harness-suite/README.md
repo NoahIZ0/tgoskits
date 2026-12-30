@@ -1,43 +1,42 @@
 # Harness Suite
 
-Host-side functional suite for running real coding harnesses against a fixed,
-offline mock model API. The engine, dimensions and assertions live in `runner/`;
-adapter manifests live in `adapters/`.
+面向真实 coding harness 的功能测试套件：引擎、维度与断言在 `runner/`，每个
+harness 的启动方式、工具名和参数映射在各 `adapters/` 清单中。测试使用进程内
+loopback mock 模型，不需要真实模型账号。
 
-## Run
+## 运行
 
 ```sh
-# Run one or more registered adapters on the host.
+# 在宿主 Linux 上运行一个或多个已注册 adapter
 bash tools/run-all.sh fake dsh
 ```
 
-The fake adapter is the engine self-test. Real adapters need their CLI binary in
-the directory named by `HARNESS_CLI_DIR`:
+真实 adapter 需要通过 `HARNESS_CLI_DIR` 指向 CLI 所在目录：
 
 ```sh
 HARNESS_CLI_DIR=/path/to/cli/bin \
   bash tools/run-all.sh fake dsh
 ```
 
+`fake` adapter 是引擎自测。`run-all.sh` 会为每个维度创建隔离的工作目录和
+HOME，结束后清理 harness 进程组。
+
 ## DSH adapter
 
-`adapters/dsh/adapter.json` runs DeepSeek Harness `0.3.0-rc.4` in its official
-`headless` profile. The mock model server is loopback-only and no provider
-account is used. The adapter:
+`adapters/dsh/adapter.json` 使用 DeepSeek Harness `0.3.0-rc.4` 的官方
+`headless` profile，模型请求只发往 `{mock_url}` 的本地 mock 服务。adapter：
 
-- points the DeepSeek provider at `{mock_url}`;
-- disables the session-title model request through the adapter-owned patch in
-  `no-session-title.yml`, so dimensions see only the task request;
-- maps the suite's abstract tools to DSH's `write`, `read`, `edit` and `bash`
-  tools, including DSH's required `file_path` and `description` arguments;
-- sets `DSH_PERMISSION_MODE=danger-full-access` because StarryOS does not
-  support DSH's sandbox, and the suite runs in an isolated work directory with a
-  loopback-only model endpoint.
+- 用 `--patch` 关闭 DSH 的会话标题模型请求，避免维度脚本看到额外请求；
+- 将套件的抽象工具映射到 DSH 的 `write`、`read`、`edit`、`bash`，并按 DSH
+  的参数要求补齐 `file_path`、`description` 等字段；
+- 设置 `DSH_PERMISSION_MODE=danger-full-access`，因为 StarryOS 不支持 DSH
+  的沙箱，而测试运行在隔离工作目录和 loopback mock 中。
 
-The DSH package requires Node.js 24.22.3 or newer; the app's guest runtime
-provisioning pins Node.js 24 and DSH `0.3.0-rc.4`.
+DSH `0.3.0-rc.4` 要求 Node.js 24.22.3 或更新版本；`deepseek-harness` 的 guest
+运行时按 Node.js 24 准备依赖。
 
-For the StarryOS guest matrix, the guest rootfs must also provide `gcc`, `git`,
-`curl` and `grep` for D2_SHELL, D4_GIT, D5_NET and D3_SEARCH respectively. The
-minimal `deepseek-harness` app rootfs stages DSH and Node only, so it is not
-sufficient for the full five-dimension matrix without a fuller guest rootfs.
+## StarryOS guest 前置条件
+
+`deepseek-harness` app 的最小 guest rootfs 只带 Node、Bash 和 DSH。完整运行
+D1–D5 还需要 guest 提供 `gcc`、`git`、`curl`、`grep`；其中 D2_SHELL 使用
+`gcc`，D4_GIT 使用 `git`，D5_NET 使用 `curl`，D3_SEARCH 使用 `grep`。

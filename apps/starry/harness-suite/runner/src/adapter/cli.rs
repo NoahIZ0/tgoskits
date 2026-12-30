@@ -576,6 +576,24 @@ mod tests {
     }
 
     #[test]
+    fn cli_dir_requires_env_and_substitutes_when_set() {
+        let _guard = TEST_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+        let root = temp_root("cli-dir");
+        let adapter = test_adapter(&root, &["{cli_dir}/dsh", "--help"]);
+        let old = std::env::var_os("HARNESS_CLI_DIR");
+        std::env::remove_var("HARNESS_CLI_DIR");
+        let error = adapter.launch("").err().expect("missing HARNESS_CLI_DIR");
+        assert!(error.contains("HARNESS_CLI_DIR is not set"), "{error}");
+        std::env::set_var("HARNESS_CLI_DIR", "/opt/dsh/bin");
+        assert_eq!(adapter.substitute("{cli_dir}/dsh", ""), "/opt/dsh/bin/dsh");
+        match old {
+            Some(value) => std::env::set_var("HARNESS_CLI_DIR", value),
+            None => std::env::remove_var("HARNESS_CLI_DIR"),
+        }
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn prepare_materialises_config_templates_with_placeholders() {
         let root = temp_root("config");
         let adapter_dir = root.join("adapter");

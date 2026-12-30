@@ -182,6 +182,72 @@ mod tests {
     }
 
     #[test]
+    fn tool_input_renders_dsh_template_with_json_escaping() {
+        let manifest = AgentManifest::parse(
+            &Json::parse(include_str!("../../../adapters/dsh/adapter.json")).expect("dsh json"),
+        )
+        .expect("dsh manifest");
+
+        let write = tool_input(
+            &manifest,
+            "write",
+            &[("path", "a\"b\n你好.txt"), ("content", "line1\n\"quoted\"")],
+        );
+        let parsed = Json::parse(&write).expect("rendered write input is JSON");
+        assert_eq!(
+            parsed.get("file_path").and_then(Json::as_str),
+            Some("a\"b\n你好.txt")
+        );
+        assert_eq!(
+            parsed.get("content").and_then(Json::as_str),
+            Some("line1\n\"quoted\"")
+        );
+
+        let edit = tool_input(
+            &manifest,
+            "edit",
+            &[
+                ("path", "f.txt"),
+                ("old", "old\nvalue"),
+                ("new", "new\nvalue"),
+            ],
+        );
+        let parsed = Json::parse(&edit).expect("rendered edit input is JSON");
+        assert_eq!(
+            parsed.get("file_path").and_then(Json::as_str),
+            Some("f.txt")
+        );
+        assert_eq!(
+            parsed.get("old_string").and_then(Json::as_str),
+            Some("old\nvalue")
+        );
+        assert_eq!(
+            parsed.get("new_string").and_then(Json::as_str),
+            Some("new\nvalue")
+        );
+
+        let shell = tool_input(&manifest, "shell", &[("command", "printf 'ok\n'")]);
+        let parsed = Json::parse(&shell).expect("rendered shell input is JSON");
+        assert!(parsed.get("description").and_then(Json::as_str).is_some());
+        assert_eq!(
+            parsed.get("command").and_then(Json::as_str),
+            Some("printf 'ok\n'")
+        );
+    }
+
+    #[test]
+    fn tool_input_falls_back_when_template_is_empty() {
+        let manifest = AgentManifest::parse(
+            &Json::parse(include_str!("../../../adapters/fake/adapter.json")).expect("fake json"),
+        )
+        .expect("fake manifest");
+        assert_eq!(
+            tool_input(&manifest, "write", &[("path", "x"), ("content", "y")]),
+            json_input(&[("path", "x"), ("content", "y")])
+        );
+    }
+
+    #[test]
     fn check_tool_result_accepts_one_clean_expected_id() {
         let ok = request(vec![ToolResult {
             id: "d1-1".into(),
