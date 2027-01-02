@@ -68,7 +68,6 @@ const SOCKET_RECEIVE_STAGING_LIMIT: usize = 64 * 1024;
 
 struct SocketIpState {
     v6only: bool,
-    bound: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -103,10 +102,7 @@ impl Socket {
             ip_domain,
             async_mode: AtomicBool::new(false),
             owner: AtomicI32::new(0),
-            ip_state: Mutex::new(SocketIpState {
-                v6only: false,
-                bound: false,
-            }),
+            ip_state: Mutex::new(SocketIpState { v6only: false }),
         }
     }
 
@@ -127,6 +123,9 @@ impl Socket {
     where
         S: Read + IoBuf + ?Sized,
     {
+        if matches!(self.inner, SocketInner::Udp(_)) {
+            self.with_ip_state(|_| self.autobind_udp())?;
+        }
         let mut staging = allocate_socket_staging(src.remaining())?;
         src.read_exact(&mut staging)?;
         let mut staging = Cursor::new(staging.as_slice());
@@ -179,10 +178,11 @@ impl Socket {
 
     /// Starts and, when required, waits for one connection attempt.
     ///
-    /// The address policy check, the first bind state transition and
-    /// `start_connect` share one short critical section.  Once the transport
-    /// has started, the option is frozen before this thread waits; another
-    /// thread sharing the fd can no longer change the address-family policy.
+    /// The address policy check, the transport's first bind and
+    /// `start_connect` share one short critical section. Once the transport
+    /// has started, its local port is already visible to the option lock
+    /// check, so another thread sharing the fd can no longer change the
+    /// address-family policy.
     pub(crate) fn connect_user(
         &self,
         current: &UserTaskRef,
@@ -191,20 +191,16 @@ impl Socket {
     ) -> StarryResult<()> {
         let policy = self.inner.send_wait_policy(false)?;
         let status = self.with_ip_state(|state| {
+            if matches!(self.inner, SocketInner::Udp(_)) {
+                self.autobind_udp()?;
+            }
             check_v6only_policy(
                 self.ip_domain,
                 state.v6only,
                 check_addr,
                 V6OnlyOperation::Connect,
             )?;
-            let status = self.inner.start_connect(remote_addr)?;
-            if matches!(
-                status,
-                ConnectStatus::Connected | ConnectStatus::InProgress
-            ) {
-                state.bound = true;
-            }
-            Ok(status)
+            Ok(self.inner.start_connect(remote_addr)?)
         })?;
         match status {
             ConnectStatus::Connected => Ok(()),
@@ -237,7 +233,6 @@ impl Socket {
         let accepted = Self::in_network(inner, self.ip_domain, self.network.clone());
         accepted.with_ip_state(|state| {
             state.v6only = self.v6only();
-            state.bound = true;
             Ok(())
         })?;
         Ok(accepted)
@@ -272,20 +267,11 @@ impl Socket {
 
     pub(crate) fn set_v6only(&self, enabled: bool) -> StarryResult<()> {
         self.with_ip_state(|state| {
-            // A failed TCP connect releases the ephemeral port it allocated;
-            // once the transport no longer owns a port, Linux allows the
-            // option to be changed again. A surviving explicit bind keeps
-            // `state.bound` true and continues to reject the update.
-            if state.bound && matches!(self.inner, SocketInner::Tcp(_)) {
-                let port = match self.inner.local_addr()? {
-                    SocketAddrEx::Ip(address) => address.port(),
-                    _ => 0,
-                };
-                if port == 0 {
-                    state.bound = false;
-                }
-            }
-            if state.bound {
+            let port = match self.inner.local_addr()? {
+                SocketAddrEx::Ip(address) => address.port(),
+                _ => 0,
+            };
+            if port != 0 {
                 return Err(StarryError::InvalidInput);
             }
             state.v6only = enabled;
@@ -298,6 +284,7 @@ impl Socket {
         addr: SocketAddrEx,
         check_addr: &SocketAddrEx,
     ) -> StarryResult<()> {
+        let locks_v6only = is_specific_ipv6(check_addr);
         self.with_ip_state(|state| {
             check_v6only_policy(
                 self.ip_domain,
@@ -306,30 +293,43 @@ impl Socket {
                 V6OnlyOperation::Bind,
             )?;
             self.inner.bind(addr)?;
-            state.bound = true;
+            if locks_v6only {
+                state.v6only = true;
+            }
             Ok(())
         })
     }
 
     pub(crate) fn listen_user(&self, backlog: usize) -> StarryResult<()> {
-        self.with_ip_state(|state| {
+        self.with_ip_state(|_| {
             self.inner.listen(backlog)?;
-            state.bound = true;
             Ok(())
         })
     }
 
     pub(crate) fn prepare_send_addr(&self, check_addr: &SocketAddrEx) -> StarryResult<()> {
+        if !matches!(self.inner, SocketInner::Udp(_) | SocketInner::Raw(_)) {
+            return Ok(());
+        }
         self.with_ip_state(|state| {
+            if matches!(self.inner, SocketInner::Udp(_)) {
+                self.autobind_udp()?;
+            }
             check_v6only_policy(
                 self.ip_domain,
                 state.v6only,
                 check_addr,
                 V6OnlyOperation::Send,
             )?;
-            state.bound = true;
             Ok(())
         })
+    }
+
+    fn autobind_udp(&self) -> StarryResult<()> {
+        if let SocketInner::Udp(udp) = &self.inner {
+            udp.ensure_bound()?;
+        }
+        Ok(())
     }
 
     /// Captures the current process generation for Unix socket ownership.
@@ -400,6 +400,14 @@ fn check_v6only_policy(
         }
         _ => Ok(()),
     }
+}
+
+fn is_specific_ipv6(address: &SocketAddrEx) -> bool {
+    matches!(
+        address,
+        SocketAddrEx::Ip(SocketAddr::V6(v6))
+            if !v6.ip().is_unspecified() && v6.ip().to_ipv4_mapped().is_none()
+    )
 }
 
 fn wait_socket_io<P, F, T>(

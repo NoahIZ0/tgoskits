@@ -368,7 +368,8 @@ impl SocketOps for UdpSocket {
 }
 
 impl UdpSocket {
-    fn ensure_bound(&self) -> NetResult {
+    /// Gives an unbound UDP socket its automatic local port.
+    pub fn ensure_bound(&self) -> NetResult {
         if self.local_addr.lock().is_none() {
             self.bind(SocketAddrEx::Ip(SocketAddr::new(
                 IpAddr::V4(Ipv4Addr::UNSPECIFIED),
