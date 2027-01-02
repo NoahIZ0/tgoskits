@@ -284,7 +284,11 @@ impl Socket {
         addr: SocketAddrEx,
         check_addr: &SocketAddrEx,
     ) -> StarryResult<()> {
-        let locks_v6only = is_specific_ipv6(check_addr);
+        // The IP stack normalizes ::1 to 127.0.0.1 and reports it as
+        // ::ffff:127.0.0.1 from getsockname. Decide from the address the
+        // stack actually binds so the option cannot reject the address this
+        // socket itself reports.
+        let locks_v6only = is_specific_ipv6(&addr);
         self.with_ip_state(|state| {
             check_v6only_policy(
                 self.ip_domain,
@@ -402,6 +406,8 @@ fn check_v6only_policy(
     }
 }
 
+/// Returns whether `address`, in the IP stack's representation, is a specific
+/// native IPv6 address. Binding one is what locks the effective v6only value.
 fn is_specific_ipv6(address: &SocketAddrEx) -> bool {
     matches!(
         address,

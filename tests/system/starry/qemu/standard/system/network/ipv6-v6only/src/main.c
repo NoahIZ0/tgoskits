@@ -494,37 +494,64 @@ static void test_v6only_shutdown_preserves_local_addr(void)
     close(listener);
 }
 
-static void test_v6only_specific_bind_sets_effective_value(void)
+static void test_v6only_localhost_bind_keeps_reported_address_usable(void)
 {
-    int fd = socket(AF_INET6, SOCK_DGRAM, 0);
-    CHECK(fd >= 0, "open UDP socket for specific IPv6 bind");
-    if (fd < 0)
+    int receiver = socket(AF_INET, SOCK_DGRAM, 0);
+    CHECK(receiver >= 0, "open IPv4 UDP receiver for localhost bind");
+    if (receiver < 0)
         return;
 
-    int disabled = 0;
-    CHECK_RET(setsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY, &disabled, sizeof(disabled)),
-              0, "keep IPV6_V6ONLY disabled before specific IPv6 bind");
-    struct sockaddr_in6 addr;
-    memset(&addr, 0, sizeof(addr));
-    addr.sin6_family = AF_INET6;
-    addr.sin6_port = 0;
-    CHECK(inet_pton(AF_INET6, "::1", &addr.sin6_addr) == 1,
-          "build specific IPv6 bind address");
-    CHECK_RET(bind(fd, (struct sockaddr *)&addr, sizeof(addr)), 0,
-              "bind a specific IPv6 address with V6ONLY=0");
+    struct sockaddr_in receiver_addr;
+    memset(&receiver_addr, 0, sizeof(receiver_addr));
+    receiver_addr.sin_family = AF_INET;
+    receiver_addr.sin_port = 0;
+    CHECK(inet_pton(AF_INET, "127.0.0.1", &receiver_addr.sin_addr) == 1,
+          "build IPv4 UDP receiver address for localhost bind");
+    CHECK_RET(bind(receiver, (struct sockaddr *)&receiver_addr, sizeof(receiver_addr)), 0,
+              "bind IPv4 UDP receiver for localhost bind");
+    socklen_t receiver_len = sizeof(receiver_addr);
+    CHECK_RET(getsockname(receiver, (struct sockaddr *)&receiver_addr, &receiver_len), 0,
+              "read IPv4 UDP receiver port for localhost bind");
 
-    int got = -1;
-    socklen_t got_len = sizeof(got);
-    CHECK_RET(getsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY, &got, &got_len), 0,
-              "read IPV6_V6ONLY after specific IPv6 bind");
-    CHECK(got == 1, "specific IPv6 bind sets the effective IPV6_V6ONLY value");
+    int fd = socket(AF_INET6, SOCK_DGRAM, 0);
+    CHECK(fd >= 0, "open UDP socket for localhost bind");
+    if (fd >= 0)
+    {
+        int disabled = 0;
+        CHECK_RET(setsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY, &disabled, sizeof(disabled)),
+                  0, "keep IPV6_V6ONLY disabled before localhost bind");
+        struct sockaddr_in6 addr;
+        memset(&addr, 0, sizeof(addr));
+        addr.sin6_family = AF_INET6;
+        addr.sin6_port = 0;
+        CHECK(inet_pton(AF_INET6, "::1", &addr.sin6_addr) == 1,
+              "build localhost bind address");
+        CHECK_RET(bind(fd, (struct sockaddr *)&addr, sizeof(addr)), 0,
+                  "bind the normalized ::1 loopback address");
 
-    struct sockaddr_in6 mapped;
-    build_mapped_loopback(&mapped, 9);
-    char payload = 'x';
-    CHECK_ERR(sendto(fd, &payload, 1, 0, (struct sockaddr *)&mapped, sizeof(mapped)),
-              ENETUNREACH, "specific IPv6 bind rejects mapped sendto");
-    close(fd);
+        int got = -1;
+        socklen_t got_len = sizeof(got);
+        CHECK_RET(getsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY, &got, &got_len), 0,
+                  "read IPV6_V6ONLY after localhost bind");
+        CHECK(got == 0, "normalized localhost bind does not lock IPV6_V6ONLY");
+
+        struct sockaddr_in6 destination;
+        socklen_t destination_len = sizeof(destination);
+        CHECK_RET(getsockname(fd, (struct sockaddr *)&destination, &destination_len), 0,
+                  "read the address reported for localhost bind");
+        struct sockaddr_in6 expected;
+        build_mapped_loopback(&expected, ntohs(receiver_addr.sin_port));
+        CHECK(destination.sin6_family == AF_INET6 && destination.sin6_port != 0 &&
+                  memcmp(&destination.sin6_addr, &expected.sin6_addr, sizeof(expected.sin6_addr)) ==
+                      0,
+              "localhost bind reports the v4-mapped loopback address");
+        destination.sin6_port = receiver_addr.sin_port;
+        char payload = 'x';
+        CHECK_RET(sendto(fd, &payload, 1, 0, (struct sockaddr *)&destination, sizeof(destination)),
+                  1, "sendto to the reported v4-mapped address succeeds");
+        close(fd);
+    }
+    close(receiver);
 }
 
 static void test_v6only_udp_send_without_destination_binds(void)
@@ -1032,7 +1059,7 @@ int main(void)
     test_v6only_zero_allows_mapped_sendto();
     test_v6only_accept_inherits();
     test_v6only_shutdown_preserves_local_addr();
-    test_v6only_specific_bind_sets_effective_value();
+    test_v6only_localhost_bind_keeps_reported_address_usable();
     test_v6only_udp_send_without_destination_binds();
     test_v6only_listen_implicit_bind_locks();
     test_v6only_sendto_implicit_bind_locks();
